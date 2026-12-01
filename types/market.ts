@@ -1,5 +1,3 @@
-export type Sentiment = 'positive' | 'average' | 'negative';
-
 export interface MarketUser {
   id: string;
   name: string;
@@ -9,8 +7,7 @@ export interface MarketUser {
 
 export interface HistoryEntry {
   analysisId: string;
-  ideaId: string;
-  name: string;
+  categoryId: string;
   description: string;
   createdAt: string;
 }
@@ -41,20 +38,19 @@ export interface Competitor {
   googlePlayUrl?: string | null;
   rating: number | null;
   similarityPercent: number | null;
-  reviewThemes: Record<Sentiment, ReviewTheme[]>;
+  reviewThemes: { combined: ReviewTheme[] };
 }
 
 export interface MarketSnapshot {
-  idea: {
+  category: {
     id: string;
     userId: string;
-    name: string;
     description: string;
     createdAt: string;
   };
   analysis: {
     id: string;
-    ideaId: string;
+    categoryId: string;
     similarAppCount: number;
     reviewsScannedCount: number;
     sentimentGroupCount: number;
@@ -74,8 +70,8 @@ export interface MarketSnapshot {
 
 export interface MarketFixtures {
   users: Array<{ mockId: string; name: string; email: string; initials: string }>;
-  ideas: Array<{ mockId: string; mockUserId: string; name: string; description: string; createdAt: string }>;
-  analyses: Array<{ mockId: string; mockIdeaId: string; similarAppCount: number; reviewsScannedCount: number; sentimentGroupCount: number; createdAt: string }>;
+  categories: Array<{ mockId: string; mockUserId: string; description: string; createdAt: string }>;
+  analyses: Array<{ mockId: string; mockCategoryId: string; similarAppCount: number; reviewsScannedCount: number; sentimentGroupCount: number; createdAt: string }>;
   analysisCompetitors: Array<{ mockId: string; mockAnalysisId: string; appName: string; appSummary: string; appUrl: string; rating: number; matchPercent: number }>;
-  reviewThemes: Array<{ mockId: string; mockAnalysisId: string; mockAnalysisCompetitorId: string; sentiment: Sentiment; summary: string; exampleReview: string; mentions: number }>;
+  reviewThemes: Array<{ mockId: string; mockAnalysisId: string; mockAnalysisCompetitorId: string; summary: string; exampleReview: string; mentions: number }>;
 }

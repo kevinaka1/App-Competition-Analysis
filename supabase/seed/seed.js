@@ -2,7 +2,7 @@ const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const { createClient } = require('@supabase/supabase-js');
 const { seedUsers } = require('./users.js');
-const { seedIdeas } = require('./ideas.js');
+const { seedCategories } = require('./categories.js');
 const { seedAnalyses } = require('./analyses.js');
 const { seedAnalysisCompetitors } = require('./analysis-competitors.js');
 const { seedReviewThemes } = require('./review-themes.js');
@@ -19,13 +19,13 @@ async function main() {
   });
 
   const userUuidByMockId = await seedUsers(supabase);
-  const ideaUuidByMockId = await seedIdeas(supabase, userUuidByMockId);
-  const analysisUuidByMockId = await seedAnalyses(supabase, ideaUuidByMockId);
+  const categoryUuidByMockId = await seedCategories(supabase, userUuidByMockId);
+  const analysisUuidByMockId = await seedAnalyses(supabase, categoryUuidByMockId);
   const competitorUuidByMockId = await seedAnalysisCompetitors(supabase, analysisUuidByMockId);
   const reviewThemeUuidByMockId = await seedReviewThemes(supabase, analysisUuidByMockId, competitorUuidByMockId);
 
   console.log('Supabase mock seed completed.');
-  console.log(`Users: ${userUuidByMockId.size}; ideas: ${ideaUuidByMockId.size}; analyses: ${analysisUuidByMockId.size}; competitors: ${competitorUuidByMockId.size}; review themes: ${reviewThemeUuidByMockId.size}.`);
+  console.log(`Users: ${userUuidByMockId.size}; categories: ${categoryUuidByMockId.size}; analyses: ${analysisUuidByMockId.size}; competitors: ${competitorUuidByMockId.size}; review themes: ${reviewThemeUuidByMockId.size}.`);
 }
 
 main().catch(error => {

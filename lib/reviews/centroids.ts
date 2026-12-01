@@ -4,7 +4,6 @@ import OpenAI from 'openai';
 
 export interface ReviewClusterInput {
     appIndex: number;
-    sentiment: 'negative' | 'average' | 'positive';
     clusterId: number;
     mentions: number;
     centroidReview: string;
@@ -34,7 +33,6 @@ export interface ReviewClusterTheme {
 /** Embed review text with OpenAI and use k-means to find nearby review groups. */
 export async function clusterReviews(
     inputReviews: ClusterReview[],
-    sentiment: ReviewClusterInput['sentiment'],
     requestedClusters = 3,
     appIndex = 0
 ): Promise<ReviewClusterInput[]> {
@@ -47,7 +45,7 @@ export async function clusterReviews(
 
     const clusterCount = Math.min(requestedClusters, reviews.length);
     if (reviews.length === 1) {
-        return [{ appIndex, sentiment, clusterId: 0, mentions: 1, centroidReview: reviews[0].text, exampleReview: reviews[0].displayText, topReviews: [reviews[0].text], reviews: [reviews[0].review] }];
+        return [{ appIndex, clusterId: 0, mentions: 1, centroidReview: reviews[0].text, exampleReview: reviews[0].displayText, topReviews: [reviews[0].text], reviews: [reviews[0].review] }];
     }
 
     const embeddings = new OpenAIEmbeddings({
@@ -63,17 +61,24 @@ export async function clusterReviews(
         grouped[clusterId].push({ review: text, displayText, distance: result.distance(vectors[index], result.centroids[clusterId]), sourceReview: review });
     });
 
+    // Reason: k-means can leave a requested bucket empty when several reviews share near-identical embeddings.
+    for (const emptyCluster of grouped.filter((cluster) => cluster.length === 0)) {
+        const donor = grouped.reduce((largest, cluster) => cluster.length > largest.length ? cluster : largest, [] as typeof grouped[number]);
+        if (donor.length <= 1) break;
+        const farthestReviewIndex = donor.reduce((farthest, review, index) => review.distance > donor[farthest].distance ? index : farthest, 0);
+        emptyCluster.push(donor.splice(farthestReviewIndex, 1)[0]);
+    }
+
     return grouped.map((cluster, clusterId) => {
         const closestReviews = [...cluster].sort((a, b) => a.distance - b.distance).slice(0, 5);
         return {
             appIndex,
-            sentiment,
             clusterId,
             mentions: cluster.length,
             centroidReview: closestReviews[0].review,
             exampleReview: closestReviews[0].displayText,
             topReviews: closestReviews.map(({ review }) => review),
-            reviews: cluster.map(({ sourceReview }) => sourceReview).slice(0, 50)
+            reviews: cluster.map(({ sourceReview }) => sourceReview).slice(0, 200)
         };
     }).filter((cluster) => cluster.mentions > 0);
 }
@@ -103,11 +108,10 @@ export async function summarizeReviewClusters(clusters: ReviewClusterInput[]): P
                                 additionalProperties: false,
                                 properties: {
                                     appIndex: { type: 'integer' },
-                                    sentiment: { type: 'string', enum: ['negative', 'average', 'positive'] },
                                     clusterId: { type: 'integer' },
                                     summary: { type: 'string' }
                                 },
-                                required: ['appIndex', 'sentiment', 'clusterId', 'summary']
+                                required: ['appIndex', 'clusterId', 'summary']
                             }
                         }
                     },
@@ -118,13 +122,12 @@ export async function summarizeReviewClusters(clusters: ReviewClusterInput[]): P
         input: [
             {
                 role: 'system',
-                content: 'Name the shared topic in each group of mobile app reviews. Each group belongs to one appIndex and sentiment. For every group, write a neutral, specific theme phrase of no more than 5 words. Do not infer details that are not supported by the reviews. Return exactly one summary for each provided appIndex, sentiment, and clusterId.'
+                content: 'Name the shared topic in each combined group of mobile app reviews. Each group belongs to one appIndex. For every group, write a neutral, specific theme phrase of no more than 5 words. Do not infer details that are not supported by the reviews. Return exactly one summary for each provided appIndex and clusterId.'
             },
             {
                 role: 'user',
-                content: JSON.stringify(clusters.map(({ appIndex, sentiment, clusterId, centroidReview, topReviews }) => ({
+                content: JSON.stringify(clusters.map(({ appIndex, clusterId, centroidReview, topReviews }) => ({
                     appIndex,
-                    sentiment,
                     clusterId,
                     centroidReview,
                     closestReviews: topReviews
@@ -134,13 +137,13 @@ export async function summarizeReviewClusters(clusters: ReviewClusterInput[]): P
     });
 
     const parsed = JSON.parse(response.output_text) as {
-        summaries: Array<{ appIndex: number; sentiment: ReviewClusterInput['sentiment']; clusterId: number; summary: string }>;
+        summaries: Array<{ appIndex: number; clusterId: number; summary: string }>;
     };
-    const keyFor = (appIndex: number, sentiment: ReviewClusterInput['sentiment'], clusterId: number) => `${appIndex}:${sentiment}:${clusterId}`;
-    const summaries = new Map(parsed.summaries.map((item) => [keyFor(item.appIndex, item.sentiment, item.clusterId), item.summary.trim()]));
-    return Object.fromEntries(clusters.map(({ appIndex, sentiment, clusterId, mentions, exampleReview, reviews }) => {
-        const summary = summaries.get(keyFor(appIndex, sentiment, clusterId));
-        if (!summary || summary.split(/\s+/).length > 5) throw new Error(`OpenAI returned an invalid theme phrase for app ${appIndex}, ${sentiment} cluster ${clusterId}.`);
-        return [keyFor(appIndex, sentiment, clusterId), { appIndex, clusterId, summary, exampleReview, mentions, reviews }];
+    const keyFor = (appIndex: number, clusterId: number) => `${appIndex}:${clusterId}`;
+    const summaries = new Map(parsed.summaries.map((item) => [keyFor(item.appIndex, item.clusterId), item.summary.trim()]));
+    return Object.fromEntries(clusters.map(({ appIndex, clusterId, mentions, exampleReview, reviews }) => {
+        const summary = summaries.get(keyFor(appIndex, clusterId));
+        if (!summary || summary.split(/\s+/).length > 5) throw new Error(`OpenAI returned an invalid theme phrase for app ${appIndex}, cluster ${clusterId}.`);
+        return [keyFor(appIndex, clusterId), { appIndex, clusterId, summary, exampleReview, mentions, reviews }];
     }));
 }

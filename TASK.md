@@ -1,7 +1,17 @@
 # Tasks
 
 - [x] 2026-11-30 — Upgrade Next.js from 16.4.2 to 16.4.6 for the security advisory.
+- [x] 2026-11-30 — Rename the saved market input schema from ideas to categories and update API and seed code.
+- [x] 2026-11-30 — Keep only categories.description for category text and populate category fixture user IDs in Supabase and seed code.
+- [x] 2026-11-30 — Replace mock category descriptions with short app category labels in fixtures and Supabase.
+- [x] 2026-11-30 — Collect 100 average and 100 negative reviews per app, combine them into up to 12 themes, and remove positive themes.
+- [x] 2026-11-30 — Store review themes under one `combined` group while retaining average and negative review-fetch pools.
+- [x] 2026-11-30 — Rebuild the review pipeline, saved analysis API, mock fixtures, and UI around up to 12 combined clusters per app.
+- [x] 2026-11-30 — Remove the review theme sentiment field from the app schema, fixtures, seed, API, and Supabase table.
+- [x] 2026-11-30 — Allow each app to produce 1–12 combined review clusters.
+- [x] 2026-12-01 — Exclude reviews with fewer than six words before clustering.
+- [x] 2026-12-01 — Collect a combined pool of up to 150 reviews rated 2–3 stars and 50 reviews rated 1–below 2 stars per app, and cluster it into up to 12 themes.
+- [x] 2026-12-01 — Show one generic retry message when server failures prevent a usable result; suppress partial-store errors when reviews can still be displayed.
 
 ## Discovered During Work
-
 - `PLANNING.md` is not present in this repository.

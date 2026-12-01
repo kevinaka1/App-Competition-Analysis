@@ -1,4 +1,4 @@
-import type { HistoryEntry, MarketSnapshot, MarketUser, Sentiment } from '@/types/market';
+import type { HistoryEntry, MarketSnapshot, MarketUser } from '@/types/market';
 
 export interface SimilarAppResult {
   name: string;
@@ -7,8 +7,7 @@ export interface SimilarAppResult {
   googlePlayUrl: string | null;
 }
 
-export interface SimilarAppsResponse {
-  suggestedAppName: string;
+export interface CategoryAppsResponse {
   apps: SimilarAppResult[];
 }
 
@@ -19,7 +18,7 @@ export interface AppMetadataResult extends SimilarAppResult {
 }
 
 export interface AppReviewsResult extends SimilarAppResult {
-  reviews: Record<Sentiment, Array<{ id: string; store: 'appleStore' | 'googlePlay'; score: number; title: string | null; text: string; createdAt: string | null }>>;
+  reviews: Array<{ id: string; store: 'appleStore' | 'googlePlay'; score: number; title: string | null; text: string; createdAt: string | null }>;
   errors: Partial<Record<'appleStore' | 'googlePlay', string>>;
 }
 
@@ -32,17 +31,28 @@ export interface ReviewCluster {
 }
 
 export interface CreateAnalysisInput {
-  ideaId?: string;
-  description: string;
-  suggestedAppName: string;
+  categoryId?: string;
+  appCategory: string;
   apps: AppMetadataResult[];
-  reviewThemesByApp: Array<{ appIndex: number; groups: Record<Sentiment, ReviewCluster[]> }>;
+  reviewThemesByApp: Array<{ appIndex: number; clusters: ReviewCluster[] }>;
+}
+
+export class MarketApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'MarketApiError';
+  }
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store', ...init });
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: 'no-store', ...init });
+  } catch (error) {
+    throw new MarketApiError(error instanceof Error ? error.message : 'Network request failed.', 0);
+  }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || 'The API request failed.');
+  if (!response.ok) throw new MarketApiError(body.error || 'The API request failed.', response.status);
   return body as T;
 }
 
@@ -53,22 +63,22 @@ export const marketApi = {
   async listHistory(): Promise<HistoryEntry[]> {
     return (await request<{ history: HistoryEntry[] }>('/api/history')).history;
   },
-  async deleteIdea(ideaId: string): Promise<void> {
-    await request<{ deleted: boolean; ideaId: string }>('/api/ideas', {
+  async deleteCategory(categoryId: string): Promise<void> {
+    await request<{ deleted: boolean; categoryId: string }>('/api/categories', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ideaId })
+      body: JSON.stringify({ categoryId })
     });
   },
   async getSnapshot(analysisId: string): Promise<MarketSnapshot | null> {
     const query = new URLSearchParams({ analysisId });
     return (await request<{ snapshot: MarketSnapshot }>(`/api/snapshot?${query}`)).snapshot;
   },
-  async findSimilarApps(appDescription: string): Promise<SimilarAppsResponse> {
-    return request<SimilarAppsResponse>('/api/similar-apps', {
+  async findAppsInCategory(appCategory: string): Promise<CategoryAppsResponse> {
+    return request<CategoryAppsResponse>('/api/similar-apps', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ appDescription })
+      body: JSON.stringify({ appCategory })
     });
   },
   async getAppMetadata(apps: SimilarAppResult[]): Promise<AppMetadataResult[]> {
@@ -87,8 +97,8 @@ export const marketApi = {
     });
     return result.apps;
   },
-  async clusterReviews(apps: AppReviewsResult[]): Promise<Array<{ appIndex: number; groups: Record<Sentiment, ReviewCluster[]> }>> {
-    const result = await request<{ apps: Array<{ appIndex: number; groups: Record<Sentiment, ReviewCluster[]> }> }>('/api/cluster-reviews', {
+  async clusterReviews(apps: AppReviewsResult[]): Promise<Array<{ appIndex: number; clusters: ReviewCluster[] }>> {
+    const result = await request<{ apps: Array<{ appIndex: number; clusters: ReviewCluster[] }> }>('/api/cluster-reviews', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -96,13 +106,13 @@ export const marketApi = {
           appIndex,
           reviews: app.reviews
         })),
-        clustersPerSentiment: 5
+        clustersPerApp: 12
       })
     });
     return result.apps;
   },
-  async createAnalysis(input: CreateAnalysisInput): Promise<{ ideaId: string; analysisId: string }> {
-    return request<{ ideaId: string; analysisId: string }>('/api/analyses', {
+  async createAnalysis(input: CreateAnalysisInput): Promise<{ categoryId: string; analysisId: string }> {
+    return request<{ categoryId: string; analysisId: string }>('/api/analyses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input)

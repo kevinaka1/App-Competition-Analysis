@@ -6,7 +6,6 @@ async function seedReviewThemes(supabase, analysisUuidByMockId, competitorUuidBy
     mock_id: theme.mockId,
     mock_analysis_id: theme.mockAnalysisId,
     mock_analysis_competitor_id: theme.mockAnalysisCompetitorId || null,
-    sentiment: theme.sentiment,
     summary: theme.summary,
     example_review: theme.exampleReview,
     mentions: theme.mentions
@@ -29,8 +28,9 @@ async function seedReviewThemes(supabase, analysisUuidByMockId, competitorUuidBy
   const obsoleteIds = existingSeedRows
     .filter(row => row.mock_id.startsWith('theme_') && !retainedMockIds.has(row.mock_id))
     .map(row => row.id);
-  if (obsoleteIds.length) {
-    const { error } = await supabase.from('review_themes').delete().in('id', obsoleteIds);
+  for (let index = 0; index < obsoleteIds.length; index += 100) {
+    const batch = obsoleteIds.slice(index, index + 100);
+    const { error } = await supabase.from('review_themes').delete().in('id', batch);
     if (error) throw new Error(`Failed to remove obsolete mock review themes: ${error.message}`);
   }
 

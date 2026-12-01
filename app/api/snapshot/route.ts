@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/supabase';
 import { getAuthenticatedProfile } from '@/lib/auth';
-import type { Sentiment } from '@/types/market';
 
 export const dynamic = 'force-dynamic';
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -19,17 +18,17 @@ export async function GET(request: NextRequest) {
     if (!auth) return NextResponse.json({ error: 'You must sign in to continue.' }, { status: 401 });
     const supabase = getSupabase();
     const { data: analysis, error: analysisError } = await supabase.from('analyses')
-      .select('id,mock_id,idea_id,similar_app_count,reviews_scanned_count,sentiment_group_count,created_at').eq('id', analysisId).maybeSingle();
+      .select('id,mock_id,category_id,similar_app_count,reviews_scanned_count,sentiment_group_count,created_at').eq('id', analysisId).maybeSingle();
     if (analysisError) throw analysisError;
     if (!analysis) return NextResponse.json({ error: 'That saved market snapshot was not found.' }, { status: 404 });
 
-    const [ideaResult, competitorResult, themeResult] = await Promise.all([
-      supabase.from('ideas').select('id,mock_id,user_id,name,description,created_at').eq('id', analysis.idea_id).single(),
+    const [categoryResult, competitorResult, themeResult] = await Promise.all([
+      supabase.from('categories').select('id,mock_id,user_id,description,created_at').eq('id', analysis.category_id).single(),
       supabase.from('analysis_competitors').select('id,app_name,app_summary,app_url,rating,match_percent').eq('analysis_id', analysis.id).order('match_percent', { ascending: false, nullsFirst: false }),
-      supabase.from('review_themes').select('id,analysis_competitor_id,sentiment,summary,example_review,mentions').eq('analysis_id', analysis.id).order('mentions', { ascending: false })
+      supabase.from('review_themes').select('id,analysis_competitor_id,summary,example_review,mentions').eq('analysis_id', analysis.id).order('mentions', { ascending: false })
     ]);
-    if (ideaResult.error) throw ideaResult.error;
-    if (ideaResult.data.user_id !== auth.profile.id) {
+    if (categoryResult.error) throw categoryResult.error;
+    if (categoryResult.data.user_id !== auth.profile.id) {
       return NextResponse.json({ error: 'That saved market snapshot was not found.' }, { status: 404 });
     }
     if (competitorResult.error) throw competitorResult.error;
@@ -72,11 +71,11 @@ export async function GET(request: NextRequest) {
       reviewsByTheme.set(review.review_theme_id, reviews);
     });
 
-    const themesByCompetitor = new Map<string, Record<Sentiment, Array<{ id: string; name: string; example: string; mentions: number; reviews: Array<{ id: string; store: 'appleStore' | 'googlePlay'; score: number; title: string | null; text: string; createdAt: string | null }> }>>>();
+    const themesByCompetitor = new Map<string, { combined: Array<{ id: string; name: string; example: string; mentions: number; reviews: Array<{ id: string; store: 'appleStore' | 'googlePlay'; score: number; title: string | null; text: string; createdAt: string | null }> }> }>();
     themeResult.data.forEach((theme) => {
       if (!theme.analysis_competitor_id) return;
-      const themes = themesByCompetitor.get(theme.analysis_competitor_id) ?? { positive: [], average: [], negative: [] };
-      themes[theme.sentiment as Sentiment].push({
+      const themes = themesByCompetitor.get(theme.analysis_competitor_id) ?? { combined: [] };
+      themes.combined.push({
         id: theme.id, name: theme.summary, example: theme.example_review, mentions: theme.mentions,
         reviews: reviewsByTheme.get(theme.id) ?? []
       });
@@ -84,26 +83,26 @@ export async function GET(request: NextRequest) {
     });
 
     const snapshot = {
-      idea: {
-        id: ideaResult.data.id, userId: ideaResult.data.user_id, name: ideaResult.data.name,
-        description: ideaResult.data.description, createdAt: ideaResult.data.created_at
+      category: {
+        id: categoryResult.data.id, userId: categoryResult.data.user_id,
+        description: categoryResult.data.description, createdAt: categoryResult.data.created_at
       },
       analysis: {
-        id: analysis.id, ideaId: analysis.idea_id, similarAppCount: analysis.similar_app_count,
+        id: analysis.id, categoryId: analysis.category_id, similarAppCount: analysis.similar_app_count,
         reviewsScannedCount: analysis.reviews_scanned_count, sentimentGroupCount: analysis.sentiment_group_count,
         createdAt: analysis.created_at
       },
       competitors: competitorResult.data.map((app) => ({
         id: app.id, name: app.app_name, appSummary: app.app_summary, url: app.app_url,
         rating: app.rating, similarityPercent: app.match_percent,
-        reviewThemes: themesByCompetitor.get(app.id) ?? { positive: [], average: [], negative: [] }
+        reviewThemes: themesByCompetitor.get(app.id) ?? { combined: [] }
       })),
       hasUnassignedReviewThemes: themeResult.data.some((theme) => !theme.analysis_competitor_id),
       summary: {
         similarAppCount: analysis.similar_app_count, reviewsScannedCount: analysis.reviews_scanned_count,
         reviewCountLabel: reviewCountLabel(analysis.reviews_scanned_count), sentimentGroupCount: analysis.sentiment_group_count
       },
-      isDemo: Boolean(analysis.mock_id || ideaResult.data.mock_id)
+      isDemo: Boolean(analysis.mock_id || categoryResult.data.mock_id)
     };
     return NextResponse.json({ snapshot });
   } catch (error) {

@@ -6,11 +6,12 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-const REVIEW_LIMIT = 50;
+const REVIEW_LIMITS = { twoToThreeStars: 150, oneToBelowTwoStars: 50 } as const;
+const MIN_REVIEW_WORDS = 6;
 const APPLE_MAX_PAGES = 10;
-const GOOGLE_SCORES = [1, 2, 3, 4, 5] as const;
-const SENTIMENTS = ['negative', 'average', 'positive'] as const;
-type Sentiment = (typeof SENTIMENTS)[number];
+const GOOGLE_SCORES = [1, 2, 3] as const;
+const RATING_BANDS = ['twoToThreeStars', 'oneToBelowTwoStars'] as const;
+type RatingBand = (typeof RATING_BANDS)[number];
 type Store = 'appleStore' | 'googlePlay';
 
 type AppInput = {
@@ -29,12 +30,16 @@ type Review = {
 };
 
 type ScrapedReview = Review & { store: Store };
-type ReviewGroups = Record<Sentiment, ScrapedReview[]>;
-type ResponseReviewGroups = Record<Sentiment, Review[]>;
+type ReviewBuckets = Record<RatingBand, ScrapedReview[]>;
 type AppReviewResult = AppInput & {
-  reviews: ResponseReviewGroups;
+  reviews: Review[];
   errors: Partial<Record<Store, string>>;
 };
+
+function hasEnoughWords(text: string): boolean {
+  // Reason: short reviews provide too little context for reliable theme clustering.
+  return text.split(/\s+/).filter(Boolean).length >= MIN_REVIEW_WORDS;
+}
 
 function appleIdFromUrl(value: string): number | null {
   try {
@@ -59,21 +64,22 @@ function googlePlayIdFromUrl(value: string): string | null {
   }
 }
 
-function sentimentForScore(score: number): Sentiment | null {
-  if (!Number.isFinite(score) || score < 0.5 || score > 5) return null;
-  if (score < 2.5) return 'negative';
-  if (score < 4) return 'average';
-  if (score >= 4) return 'positive';
-  return null;
+function ratingBandForScore(score: number): RatingBand | null {
+  if (!Number.isFinite(score) || score < 1 || score > 3) return null;
+  return score < 2 ? 'oneToBelowTwoStars' : 'twoToThreeStars';
 }
 
-function emptyGroups(): ReviewGroups {
-  return { negative: [], average: [], positive: [] };
+function emptyReviewBuckets(): ReviewBuckets {
+  return { twoToThreeStars: [], oneToBelowTwoStars: [] };
+}
+
+function hasReachedReviewLimits(buckets: ReviewBuckets): boolean {
+  return RATING_BANDS.every((band) => buckets[band].length >= REVIEW_LIMITS[band]);
 }
 
 function normalizeAppleReview(review: AppleStoreReview): ScrapedReview | null {
   const text = typeof review.text === 'string' ? review.text.trim() : '';
-  if (!text || !sentimentForScore(review.score)) return null;
+  if (!text || !hasEnoughWords(text) || !ratingBandForScore(review.score)) return null;
   return {
     id: review.id,
     store: 'appleStore',
@@ -86,7 +92,7 @@ function normalizeAppleReview(review: AppleStoreReview): ScrapedReview | null {
 
 function normalizeGoogleReview(review: GooglePlayReview): ScrapedReview | null {
   const text = typeof review.text === 'string' ? review.text.trim() : '';
-  if (!text || !sentimentForScore(review.score)) return null;
+  if (!text || !hasEnoughWords(text) || !ratingBandForScore(review.score)) return null;
   return {
     id: review.id,
     store: 'googlePlay',
@@ -97,31 +103,25 @@ function normalizeGoogleReview(review: GooglePlayReview): ScrapedReview | null {
   };
 }
 
-function stripReviewMetadata(groups: ReviewGroups): ResponseReviewGroups {
-  return Object.fromEntries(SENTIMENTS.map((sentiment) => [
-    sentiment,
-    groups[sentiment].map(({ id, store, score, title, text, createdAt }) => ({ id, store, score, title, text, createdAt }))
-  ])) as ResponseReviewGroups;
+function stripReviewMetadata(reviews: ScrapedReview[]): Review[] {
+  return reviews.map(({ id, store, score, title, text, createdAt }) => ({ id, store, score, title, text, createdAt }));
 }
 
-function addReview(groups: ReviewGroups, review: ScrapedReview, seenIds: Set<string>) {
-  const sentiment = sentimentForScore(review.score);
-  if (!sentiment || groups[sentiment].length >= REVIEW_LIMIT) return;
+function addReview(buckets: ReviewBuckets, review: ScrapedReview, seenIds: Set<string>) {
+  const band = ratingBandForScore(review.score);
+  if (!band || buckets[band].length >= REVIEW_LIMITS[band]) return;
   const key = `${review.store}:${review.id}`;
   if (seenIds.has(key)) return;
   seenIds.add(key);
-  groups[sentiment].push(review);
+  buckets[band].push(review);
 }
 
-function allGroupsFull(groups: ReviewGroups): boolean {
-  return SENTIMENTS.every((sentiment) => groups[sentiment].length >= REVIEW_LIMIT);
-}
-
-async function fetchAppleReviews(appId: number): Promise<ReviewGroups> {
-  const groups = emptyGroups();
+async function fetchAppleReviews(appId: number): Promise<ReviewBuckets> {
+  const buckets = emptyReviewBuckets();
   const seenIds = new Set<string>();
+  const seenPageReviewIds = new Set<string>();
 
-  for (let page = 1; page <= APPLE_MAX_PAGES; page += 1) {
+  for (let page = 1; page <= APPLE_MAX_PAGES && !hasReachedReviewLimits(buckets); page += 1) {
     const pageReviews = await appleStoreReviews({
       id: appId,
       country: 'us',
@@ -131,73 +131,64 @@ async function fetchAppleReviews(appId: number): Promise<ReviewGroups> {
     });
     if (pageReviews.length === 0) break;
 
-    const before = seenIds.size;
+    let newPageReviewCount = 0;
     for (const rawReview of pageReviews) {
+      if (!seenPageReviewIds.has(rawReview.id)) newPageReviewCount += 1;
+      seenPageReviewIds.add(rawReview.id);
       const review = normalizeAppleReview(rawReview);
-      if (review) addReview(groups, review, seenIds);
+      if (review) addReview(buckets, review, seenIds);
     }
-    if (allGroupsFull(groups) || seenIds.size === before) break;
+    // Reason: keep paging through out-of-band reviews to find older reviews in the requested rating bands.
+    if (newPageReviewCount === 0) break;
   }
-  return groups;
+  return buckets;
 }
 
-async function fetchGoogleReviews(appId: string): Promise<ReviewGroups> {
-  const groups = emptyGroups();
+async function fetchGoogleReviews(appId: string): Promise<ReviewBuckets> {
   const reviewsByScore = await Promise.all(GOOGLE_SCORES.map(async (score) => gplay.reviewsAll({
     appId,
     score,
     sort: gplay.sort.NEWEST,
     country: 'us',
     lang: 'en',
-    maxReviews: REVIEW_LIMIT,
+    maxReviews: score === 1 ? REVIEW_LIMITS.oneToBelowTwoStars : REVIEW_LIMITS.twoToThreeStars,
     throttle: 1,
     requestOptions: { timeoutMs: 15_000, retries: 1 }
   })));
-  console.log("got here")
-  console.log(reviewsByScore)
+  const buckets = emptyReviewBuckets();
+  const seenIds = new Set<string>();
+  const normalizedByScore = reviewsByScore.map((scoreReviews) => scoreReviews
+    .map(normalizeGoogleReview)
+    .filter((review): review is ScrapedReview => review !== null));
+  const maxReviewsAtOneScore = Math.max(0, ...normalizedByScore.map((reviews) => reviews.length));
 
-  const byScore = new Map<number, ScrapedReview[]>();
-  GOOGLE_SCORES.forEach((score, index) => {
-    byScore.set(score, reviewsByScore[index].map(normalizeGoogleReview).filter((review): review is ScrapedReview => review !== null));
-  });
-
-  // Interleave star ratings within each group so a dominant score does not crowd out the others.
-  const scoreSets: Record<Sentiment, number[]> = {
-    negative: [1, 2],
-    average: [3],
-    positive: [4, 5]
-  };
-  for (const sentiment of SENTIMENTS) {
-    const lists = scoreSets[sentiment].map((score) => byScore.get(score) ?? []);
-    let index = 0;
-    while (groups[sentiment].length < REVIEW_LIMIT && lists.some((list) => list.length > index)) {
-      for (const list of lists) {
-        const review = list[index];
-        if (review && groups[sentiment].length < REVIEW_LIMIT) groups[sentiment].push(review);
-      }
-      index += 1;
+  // Reason: alternate 2- and 3-star reviews so one score does not fill the entire 2–3-star quota.
+  for (let index = 0; index < maxReviewsAtOneScore; index += 1) {
+    for (const scoreReviews of normalizedByScore) {
+      const review = scoreReviews[index];
+      if (review) addReview(buckets, review, seenIds);
     }
   }
-  return groups;
+  return buckets;
 }
 
-function combineGroups(apple: ReviewGroups | null, google: ReviewGroups | null): ReviewGroups {
-  const combined = emptyGroups();
-  for (const sentiment of SENTIMENTS) {
-    const appleReviews = apple?.[sentiment] ?? [];
-    const googleReviews = google?.[sentiment] ?? [];
+function combineStoreReviews(apple: ReviewBuckets | null, google: ReviewBuckets | null): ScrapedReview[] {
+  const combined = emptyReviewBuckets();
+  const seenIds = new Set<string>();
+  for (const band of RATING_BANDS) {
+    const appleReviews = apple?.[band] ?? [];
+    const googleReviews = google?.[band] ?? [];
     let appleIndex = 0;
     let googleIndex = 0;
 
-    while (combined[sentiment].length < REVIEW_LIMIT && (appleIndex < appleReviews.length || googleIndex < googleReviews.length)) {
+    while (combined[band].length < REVIEW_LIMITS[band] && (appleIndex < appleReviews.length || googleIndex < googleReviews.length)) {
       const appleReview = appleReviews[appleIndex++];
-      if (appleReview) combined[sentiment].push(appleReview);
-      if (combined[sentiment].length >= REVIEW_LIMIT) break;
+      if (appleReview) addReview(combined, appleReview, seenIds);
       const googleReview = googleReviews[googleIndex++];
-      if (googleReview) combined[sentiment].push(googleReview);
+      if (googleReview) addReview(combined, googleReview, seenIds);
     }
   }
-  return combined;
+  return [...combined.twoToThreeStars, ...combined.oneToBelowTwoStars];
 }
 
 async function mapWithConcurrency<T, U>(items: T[], concurrency: number, mapper: (item: T) => Promise<U>): Promise<U[]> {
@@ -219,10 +210,16 @@ async function fetchAppReviews(app: AppInput): Promise<AppReviewResult> {
 
   const [appleResult, googleResult] = await Promise.all([
     appleId
-      ? fetchAppleReviews(appleId).then((reviews) => ({ reviews })).catch(() => ({ error: 'Could not load Apple App Store reviews.' }))
+      ? fetchAppleReviews(appleId).then((reviews) => ({ reviews })).catch((error: unknown) => {
+        console.error(`[reviews API] Apple Store scrape failed for ${app.name}`, error);
+        return { error: 'Could not load Apple App Store reviews.' };
+      })
       : Promise.resolve(null),
     googlePlayId
-      ? fetchGoogleReviews(googlePlayId).then((reviews) => ({ reviews })).catch(() => ({ error: 'Could not load Google Play reviews.' }))
+      ? fetchGoogleReviews(googlePlayId).then((reviews) => ({ reviews })).catch((error: unknown) => {
+        console.error(`[reviews API] Google Play scrape failed for ${app.name}`, error);
+        return { error: 'Could not load Google Play reviews.' };
+      })
       : Promise.resolve(null)
   ]);
 
@@ -231,7 +228,7 @@ async function fetchAppReviews(app: AppInput): Promise<AppReviewResult> {
   const apple = appleResult && 'reviews' in appleResult ? appleResult.reviews : null;
   const google = googleResult && 'reviews' in googleResult ? googleResult.reviews : null;
 
-  return { ...app, reviews: stripReviewMetadata(combineGroups(apple, google)), errors };
+  return { ...app, reviews: stripReviewMetadata(combineStoreReviews(apple, google)), errors };
 }
 
 export async function POST(request: NextRequest) {
@@ -272,6 +269,6 @@ export async function POST(request: NextRequest) {
   }
 
   const results = await mapWithConcurrency(apps, 3, fetchAppReviews);
-  console.log('[reviews API]', JSON.stringify({ apps: results, reviewsPerSentiment: REVIEW_LIMIT }, null, 2));
-  return NextResponse.json({ apps: results, reviewsPerSentiment: REVIEW_LIMIT });
+  console.log('[reviews API]', JSON.stringify({ apps: results, reviewLimitsPerApp: REVIEW_LIMITS }, null, 2));
+  return NextResponse.json({ apps: results, reviewLimitsPerApp: REVIEW_LIMITS });
 }

@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'App Competition Analysis — Market research, made tangible',
-  description: 'Explore competitors and review patterns around your mobile app idea.'
+  description: 'Explore apps and review patterns in a mobile app category.'
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

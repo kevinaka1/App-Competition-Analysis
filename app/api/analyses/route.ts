@@ -17,10 +17,9 @@ type CompetitorInput = {
   reviewCount: number | null;
 };
 
-type Sentiment = 'negative' | 'average' | 'positive';
-type ReviewThemeInput = { summary: string; exampleReview: string; mentions: number; reviews: ClusterReview[] };
-type AppReviewThemesInput = { appIndex: number; groups: Record<Sentiment, ReviewThemeInput[]> };
-const SENTIMENTS: Sentiment[] = ['negative', 'average', 'positive'];
+type ReviewThemeInput = { clusterId: number; summary: string; exampleReview: string; mentions: number; reviews: ClusterReview[] };
+type AppReviewThemesInput = { appIndex: number; clusters: ReviewThemeInput[] };
+const CLUSTERS_PER_APP = 12;
 
 function isAppleListing(value: unknown): value is string {
   if (typeof value !== 'string') return false;
@@ -61,22 +60,18 @@ export async function POST(request: NextRequest) {
   });
   if (!auth) return NextResponse.json({ error: 'You must sign in to continue.' }, { status: 401 });
   const userId = auth.profile.id;
-  const existingIdeaId = typeof body.ideaId === 'string' ? body.ideaId.trim() : '';
-  const description = typeof body.description === 'string' ? body.description.trim() : '';
-  const suggestedAppName = typeof body.suggestedAppName === 'string' ? body.suggestedAppName.trim() : '';
-  if (existingIdeaId && !uuidPattern.test(existingIdeaId)) return NextResponse.json({ error: 'ideaId must be a valid UUID.' }, { status: 400 });
-  if (description.length < 15 || description.length > 500) {
-    return NextResponse.json({ error: 'description must be between 15 and 500 characters.' }, { status: 400 });
-  }
-  if (!suggestedAppName || suggestedAppName.length > 100) {
-    return NextResponse.json({ error: 'A suggested app name of 1 to 100 characters is required.' }, { status: 400 });
+  const existingCategoryId = typeof body.categoryId === 'string' ? body.categoryId.trim() : '';
+  const appCategory = typeof body.appCategory === 'string' ? body.appCategory.trim() : '';
+  if (existingCategoryId && !uuidPattern.test(existingCategoryId)) return NextResponse.json({ error: 'categoryId must be a valid UUID.' }, { status: 400 });
+  if (!appCategory || appCategory.length > 100) {
+    return NextResponse.json({ error: 'appCategory must contain between 1 and 100 characters.' }, { status: 400 });
   }
   if (!Array.isArray(body.apps) || body.apps.length < 1 || body.apps.length > 10) {
     return NextResponse.json({ error: 'apps must contain between 1 and 10 competitors.' }, { status: 400 });
   }
 
   if (!Array.isArray(body.reviewThemesByApp) || body.reviewThemesByApp.length !== body.apps.length) {
-    return NextResponse.json({ error: 'reviewThemesByApp must provide one set of sentiment themes for each app.' }, { status: 400 });
+    return NextResponse.json({ error: 'reviewThemesByApp must provide one set of combined review themes for each app.' }, { status: 400 });
   }
   const normalizedReviewThemesByApp: AppReviewThemesInput[] = [];
   for (const [appIndex, item] of body.reviewThemesByApp.entries()) {
@@ -84,48 +79,39 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `reviewThemesByApp[${appIndex}] must be an object.` }, { status: 400 });
     }
     const appThemes = item as Record<string, unknown>;
-    if (appThemes.appIndex !== appIndex || typeof appThemes.groups !== 'object' || appThemes.groups === null) {
-      return NextResponse.json({ error: `reviewThemesByApp[${appIndex}] must include appIndex ${appIndex} and its sentiment groups.` }, { status: 400 });
+    if (appThemes.appIndex !== appIndex || !Array.isArray(appThemes.clusters) || appThemes.clusters.length < 1 || appThemes.clusters.length > CLUSTERS_PER_APP) {
+      return NextResponse.json({ error: `reviewThemesByApp[${appIndex}] must include appIndex ${appIndex} and between 1 and ${CLUSTERS_PER_APP} combined clusters.` }, { status: 400 });
     }
-    const groups = appThemes.groups as Record<string, unknown>;
-    const normalizedGroups = {} as Record<Sentiment, ReviewThemeInput[]>;
-    for (const sentiment of SENTIMENTS) {
-      const themes = groups[sentiment];
-      if (!Array.isArray(themes) || themes.length < 3 || themes.length > 10) {
-        return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].groups.${sentiment} must contain between 3 and 10 themes.` }, { status: 400 });
+    const normalized: ReviewThemeInput[] = [];
+    for (const [themeIndex, themeValue] of appThemes.clusters.entries()) {
+      if (typeof themeValue !== 'object' || themeValue === null) {
+        return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].clusters[${themeIndex}] must be an object.` }, { status: 400 });
       }
-      const normalized: ReviewThemeInput[] = [];
-      for (const [themeIndex, themeValue] of themes.entries()) {
-        if (typeof themeValue !== 'object' || themeValue === null) {
-          return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].groups.${sentiment}[${themeIndex}] must be an object.` }, { status: 400 });
-        }
-        const theme = themeValue as Record<string, unknown>;
-        const summary = typeof theme.summary === 'string' ? theme.summary.trim() : '';
-        const exampleReview = typeof theme.exampleReview === 'string' ? theme.exampleReview.trim() : '';
-        const mentions = theme.mentions;
-        const reviews = theme.reviews;
-        if (!summary || summary.split(/\s+/).length > 5 || !exampleReview || exampleReview.length > 5_000) {
-          return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].groups.${sentiment}[${themeIndex}] requires a theme phrase of at most 5 words and an example review.` }, { status: 400 });
-        }
-        if (!Number.isSafeInteger(mentions) || (mentions as number) < 1) {
-          return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].groups.${sentiment}[${themeIndex}].mentions must be a positive integer.` }, { status: 400 });
-        }
-        if (!Array.isArray(reviews) || reviews.length > 50 || reviews.some((review) =>
-          typeof review !== 'object' || review === null ||
-          typeof review.id !== 'string' || review.id.length > 500 ||
-          (review.store !== 'appleStore' && review.store !== 'googlePlay') ||
-          typeof review.score !== 'number' || !Number.isFinite(review.score) || review.score < 0.5 || review.score > 5 ||
-          (review.title !== null && (typeof review.title !== 'string' || review.title.length > 5_000)) ||
-          typeof review.text !== 'string' || !review.text.trim() || review.text.length > 5_000 ||
-          (review.createdAt !== null && (typeof review.createdAt !== 'string' || !Number.isFinite(Date.parse(review.createdAt))))
-        )) {
-          return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].groups.${sentiment}[${themeIndex}].reviews must contain at most 50 valid reviews.` }, { status: 400 });
-        }
-        normalized.push({ summary, exampleReview, mentions: mentions as number, reviews: reviews as ClusterReview[] });
+      const theme = themeValue as Record<string, unknown>;
+      const summary = typeof theme.summary === 'string' ? theme.summary.trim() : '';
+      const exampleReview = typeof theme.exampleReview === 'string' ? theme.exampleReview.trim() : '';
+      const mentions = theme.mentions;
+      const reviews = theme.reviews;
+      if (theme.clusterId !== themeIndex || !summary || summary.split(/\s+/).length > 5 || !exampleReview || exampleReview.length > 5_000) {
+        return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].clusters[${themeIndex}] requires its ordered clusterId, a theme phrase of at most 5 words, and an example review.` }, { status: 400 });
       }
-      normalizedGroups[sentiment] = normalized;
+      if (!Number.isSafeInteger(mentions) || (mentions as number) < 1) {
+        return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].clusters[${themeIndex}].mentions must be a positive integer.` }, { status: 400 });
+      }
+      if (!Array.isArray(reviews) || reviews.length > 200 || reviews.some((review) =>
+        typeof review !== 'object' || review === null ||
+        typeof review.id !== 'string' || review.id.length > 500 ||
+        (review.store !== 'appleStore' && review.store !== 'googlePlay') ||
+        typeof review.score !== 'number' || !Number.isFinite(review.score) || review.score < 0.5 || review.score > 5 ||
+        (review.title !== null && (typeof review.title !== 'string' || review.title.length > 5_000)) ||
+        typeof review.text !== 'string' || !review.text.trim() || review.text.length > 5_000 ||
+        (review.createdAt !== null && (typeof review.createdAt !== 'string' || !Number.isFinite(Date.parse(review.createdAt))))
+      )) {
+        return NextResponse.json({ error: `reviewThemesByApp[${appIndex}].clusters[${themeIndex}].reviews must contain at most 200 valid reviews.` }, { status: 400 });
+      }
+      normalized.push({ clusterId: themeIndex, summary, exampleReview, mentions: mentions as number, reviews: reviews as ClusterReview[] });
     }
-    normalizedReviewThemesByApp.push({ appIndex, groups: normalizedGroups });
+    normalizedReviewThemesByApp.push({ appIndex, clusters: normalized });
   }
 
   const apps: CompetitorInput[] = [];
@@ -174,38 +160,37 @@ export async function POST(request: NextRequest) {
   }
   if (!user) return NextResponse.json({ error: 'The selected user was not found.' }, { status: 404 });
 
-  let ideaId: string | null = existingIdeaId || null;
-  let createdNewIdea = false;
-  if (ideaId) {
-    const { data: existingIdea, error: existingIdeaError } = await supabase.from('ideas')
-      .select('id').eq('id', ideaId).eq('user_id', userId).maybeSingle();
-    if (existingIdeaError) {
-      console.error('Could not verify the selected idea for re-analysis.', existingIdeaError);
-      return NextResponse.json({ error: 'Could not verify the selected idea.' }, { status: 500 });
+  let categoryId: string | null = existingCategoryId || null;
+  let createdNewCategory = false;
+  if (categoryId) {
+    const { data: existingCategory, error: existingCategoryError } = await supabase.from('categories')
+      .select('id').eq('id', categoryId).eq('user_id', userId).maybeSingle();
+    if (existingCategoryError) {
+      console.error('Could not verify the selected category for re-analysis.', existingCategoryError);
+      return NextResponse.json({ error: 'Could not verify the selected category.' }, { status: 500 });
     }
-    if (!existingIdea) return NextResponse.json({ error: 'The selected idea was not found for this user.' }, { status: 404 });
+    if (!existingCategory) return NextResponse.json({ error: 'The selected category was not found for this user.' }, { status: 404 });
   }
 
   let analysisId: string | null = null;
   try {
-    if (!ideaId) {
-      const { data: idea, error: ideaError } = await supabase.from('ideas').insert({
+    if (!categoryId) {
+      const { data: category, error: categoryError } = await supabase.from('categories').insert({
         user_id: userId,
-        name: suggestedAppName,
-        description
+        description: appCategory
       }).select('id').single();
-      if (ideaError) throw ideaError;
-      ideaId = idea.id;
-      createdNewIdea = true;
+      if (categoryError) throw categoryError;
+      categoryId = category.id;
+      createdNewCategory = true;
     }
 
-    const reviewCountTotal = normalizedReviewThemesByApp.flatMap(({ groups }) => SENTIMENTS.flatMap((sentiment) => groups[sentiment]))
+    const reviewCountTotal = normalizedReviewThemesByApp.flatMap(({ clusters }) => clusters)
       .reduce((total, theme) => total + theme.mentions, 0);
     const { data: analysis, error: analysisError } = await supabase.from('analyses').insert({
-      idea_id: ideaId,
+      category_id: categoryId,
       similar_app_count: apps.length,
       reviews_scanned_count: Math.min(reviewCountTotal, 2_147_483_647),
-      sentiment_group_count: SENTIMENTS.filter((sentiment) => normalizedReviewThemesByApp.some(({ groups }) => groups[sentiment].length > 0)).length
+      sentiment_group_count: 1
     }).select('id').single();
     if (analysisError) throw analysisError;
     analysisId = analysis.id;
@@ -224,9 +209,9 @@ export async function POST(request: NextRequest) {
     });
 
     const reviewRows: Array<Record<string, unknown>> = [];
-    const themeRows = normalizedReviewThemesByApp.flatMap(({ appIndex, groups }) => SENTIMENTS.flatMap((sentiment) => groups[sentiment].map((theme) => {
+    const themeRows = normalizedReviewThemesByApp.flatMap(({ appIndex, clusters }) => clusters.map((theme) => {
       const themeId = randomUUID();
-      theme.reviews.slice(0, 50).forEach((review, index) => reviewRows.push({
+      theme.reviews.slice(0, 200).forEach((review, index) => reviewRows.push({
         review_theme_id: themeId,
         source_review_id: review.id,
         store: review.store,
@@ -240,12 +225,11 @@ export async function POST(request: NextRequest) {
         id: themeId,
         analysis_id: analysis.id,
         analysis_competitor_id: competitorIds[appIndex],
-        sentiment,
         summary: theme.summary,
         example_review: theme.exampleReview,
         mentions: theme.mentions
       };
-    })));
+    }));
     if (themeRows.length) {
       const { error: themesError } = await supabase.from('review_themes').insert(themeRows);
       if (themesError) throw themesError;
@@ -255,17 +239,17 @@ export async function POST(request: NextRequest) {
       if (reviewsError) throw reviewsError;
     }
 
-    if (!createdNewIdea) {
+    if (!createdNewCategory) {
       const { error: oldAnalysesError } = await supabase.from('analyses')
-        .delete().eq('idea_id', ideaId).neq('id', analysis.id);
+        .delete().eq('category_id', categoryId).neq('id', analysis.id);
       if (oldAnalysesError) throw oldAnalysesError;
     }
 
-    return NextResponse.json({ ideaId, analysisId }, { status: 201 });
+    return NextResponse.json({ categoryId, analysisId }, { status: 201 });
   } catch (error) {
-    if (createdNewIdea && ideaId) {
-      const { error: cleanupError } = await supabase.from('ideas').delete().eq('id', ideaId);
-      if (cleanupError) console.error('Could not remove the partial idea after analysis creation failed.', cleanupError);
+    if (createdNewCategory && categoryId) {
+      const { error: cleanupError } = await supabase.from('categories').delete().eq('id', categoryId);
+      if (cleanupError) console.error('Could not remove the partial category after analysis creation failed.', cleanupError);
     } else if (analysisId) {
       const { error: cleanupError } = await supabase.from('analyses').delete().eq('id', analysisId);
       if (cleanupError) console.error('Could not remove the partial re-analysis after competitor creation failed.', cleanupError);

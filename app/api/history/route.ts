@@ -9,18 +9,18 @@ export async function GET() {
     if (!auth) return NextResponse.json({ history: [] });
     const userId = auth.profile.id;
     const supabase = getSupabase();
-    const { data: ideas, error: ideasError } = await supabase.from('ideas').select('id,name,description,created_at').eq('user_id', userId);
-    if (ideasError) throw ideasError;
-    if (!ideas.length) return NextResponse.json({ history: [] });
+    const { data: categories, error: categoriesError } = await supabase.from('categories').select('id,description,created_at').eq('user_id', userId);
+    if (categoriesError) throw categoriesError;
+    if (!categories.length) return NextResponse.json({ history: [] });
 
-    const ideaById = new Map(ideas.map((idea) => [idea.id, idea]));
+    const categoryById = new Map(categories.map((category) => [category.id, category]));
     const { data: analyses, error: analysesError } = await supabase
-      .from('analyses').select('id,idea_id,created_at').in('idea_id', [...ideaById.keys()]).order('created_at', { ascending: false });
+      .from('analyses').select('id,category_id,created_at').in('category_id', [...categoryById.keys()]).order('created_at', { ascending: false });
     if (analysesError) throw analysesError;
 
     const history = analyses.flatMap((analysis) => {
-      const idea = ideaById.get(analysis.idea_id);
-      return idea ? [{ analysisId: analysis.id, ideaId: idea.id, name: idea.name, description: idea.description, createdAt: analysis.created_at }] : [];
+      const category = categoryById.get(analysis.category_id);
+      return category ? [{ analysisId: analysis.id, categoryId: category.id, description: category.description, createdAt: analysis.created_at }] : [];
     });
     return NextResponse.json({ history });
   } catch (error) {

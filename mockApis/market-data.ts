@@ -1,5 +1,5 @@
 import marketFixtures from '@/mockData/market-fixtures.json';
-import type { HistoryEntry, MarketFixtures, MarketSnapshot, MarketUser, ReviewTheme, Sentiment } from '@/types/market';
+import type { HistoryEntry, MarketFixtures, MarketSnapshot, MarketUser } from '@/types/market';
 
 const mockDatabase = marketFixtures as MarketFixtures;
 
@@ -14,13 +14,13 @@ function reviewCountLabel(count: number): string {
   return count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(count);
 }
 
-function findIdea(id: string) {
-  return mockDatabase.ideas.find((idea) => idea.mockId === id);
+function findCategory(id: string) {
+  return mockDatabase.categories.find((category) => category.mockId === id);
 }
 
 function toSnapshot(analysis: MarketFixtures['analyses'][number], override?: { userId: string; description: string }): MarketSnapshot | null {
-  const storedIdea = findIdea(analysis.mockIdeaId);
-  if (!storedIdea) return null;
+  const storedCategory = findCategory(analysis.mockCategoryId);
+  if (!storedCategory) return null;
 
   const themeRows = mockDatabase.reviewThemes
     .filter((row) => row.mockAnalysisId === analysis.mockId && row.mockAnalysisCompetitorId)
@@ -29,23 +29,22 @@ function toSnapshot(analysis: MarketFixtures['analyses'][number], override?: { u
   const competitors = mockDatabase.analysisCompetitors
     .filter((row) => row.mockAnalysisId === analysis.mockId)
     .map((row) => {
-      const reviewThemes: Record<Sentiment, ReviewTheme[]> = { positive: [], average: [], negative: [] };
+      const reviewThemes: MarketSnapshot['competitors'][number]['reviewThemes'] = { combined: [] };
       themeRows.filter((theme) => theme.mockAnalysisCompetitorId === row.mockId)
-        .forEach((theme) => reviewThemes[theme.sentiment].push({ id: theme.mockId, name: theme.summary, example: theme.exampleReview, mentions: theme.mentions }));
+        .forEach((theme) => reviewThemes.combined.push({ id: theme.mockId, name: theme.summary, example: theme.exampleReview, mentions: theme.mentions }));
       return { id: row.mockId, name: row.appName, appSummary: row.appSummary, url: row.appUrl, rating: row.rating, similarityPercent: row.matchPercent, reviewThemes };
     });
 
   return {
-    idea: {
-      id: storedIdea.mockId,
-      userId: override?.userId ?? storedIdea.mockUserId,
-      name: override ? override.description.slice(0, 52) : storedIdea.name,
-      description: override?.description ?? storedIdea.description,
-      createdAt: storedIdea.createdAt
+    category: {
+      id: storedCategory.mockId,
+      userId: override?.userId ?? storedCategory.mockUserId,
+      description: override?.description ?? storedCategory.description,
+      createdAt: storedCategory.createdAt
     },
     analysis: {
       id: analysis.mockId,
-      ideaId: analysis.mockIdeaId,
+      categoryId: analysis.mockCategoryId,
       similarAppCount: analysis.similarAppCount,
       reviewsScannedCount: analysis.reviewsScannedCount,
       sentimentGroupCount: analysis.sentimentGroupCount,
@@ -69,13 +68,13 @@ export const marketData = {
   },
 
   async listHistory(userId: string): Promise<HistoryEntry[]> {
-    const ideaIds = new Set(mockDatabase.ideas.filter((idea) => idea.mockUserId === userId).map((idea) => idea.mockId));
+    const categoryIds = new Set(mockDatabase.categories.filter((category) => category.mockUserId === userId).map((category) => category.mockId));
     return mockDatabase.analyses
-      .filter((analysis) => ideaIds.has(analysis.mockIdeaId))
+      .filter((analysis) => categoryIds.has(analysis.mockCategoryId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .flatMap((analysis) => {
-        const idea = findIdea(analysis.mockIdeaId);
-        return idea ? [{ analysisId: analysis.mockId, ideaId: idea.mockId, name: idea.name, description: idea.description, createdAt: analysis.createdAt }] : [];
+        const category = findCategory(analysis.mockCategoryId);
+        return category ? [{ analysisId: analysis.mockId, categoryId: category.mockId, description: category.description, createdAt: analysis.createdAt }] : [];
       });
   },
 
@@ -87,12 +86,12 @@ export const marketData = {
   async getSampleAnalysis(userId: string, description: string): Promise<MarketSnapshot> {
     const category = inferCategory(description);
     const analysis = mockDatabase.analyses.find((row) => {
-      const idea = findIdea(row.mockIdeaId);
-      return idea && inferCategory(idea.description) === category;
+      const storedCategory = findCategory(row.mockCategoryId);
+      return storedCategory && inferCategory(storedCategory.description) === category;
     }) ?? mockDatabase.analyses[0];
     if (!analysis) throw new Error('No sample analysis is available for the demo.');
     const snapshot = toSnapshot(analysis, { userId, description });
-    if (!snapshot) throw new Error('The sample analysis has no linked idea.');
+    if (!snapshot) throw new Error('The sample analysis has no linked category.');
     return snapshot;
   }
 };
