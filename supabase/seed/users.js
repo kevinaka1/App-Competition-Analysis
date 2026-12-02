@@ -1,4 +1,4 @@
-const mockData = require('../../mockData/market-fixtures.json');
+const mockData = require('../../frontend/mockData/market-fixtures.json');
 const { upsertAndReturnIds } = require('./lib.js');
 
 async function seedUsers(supabase) {
