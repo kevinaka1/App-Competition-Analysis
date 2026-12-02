@@ -13,6 +13,7 @@
 - [x] 2026-12-01 — Collect a combined pool of up to 150 reviews rated 2–3 stars and 50 reviews rated 1–below 2 stars per app, and cluster it into up to 12 themes.
 - [x] 2026-12-01 — Show one generic retry message when server failures prevent a usable result; suppress partial-store errors when reviews can still be displayed.
 - [x] 2026-12-01 — Split the app into `frontend/` and `backend/`, scaffold FastAPI, and configure Vercel Root Directory to `frontend/`.
+- [x] 2026-12-01 — Rewrite the repository README as a web-app introduction with the hosted app link; remove end-user local setup steps.
 
 ## Discovered During Work
 - `PLANNING.md` is not present in this repository.

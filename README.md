@@ -1,35 +1,16 @@
 # App Competition Analysis
 
-This repository is organized as a small monorepo:
+App Competition Analysis is a web app for exploring an app category and understanding what users say about its competitors.
 
-- [`frontend/`](frontend/) contains the Next.js, React, and TypeScript app. Vercel should use this directory as its Root Directory.
-- [`backend/`](backend/) contains the FastAPI service scaffold for future Python-based review clustering work.
-- [`supabase/`](supabase/) contains shared database migrations and seed scripts.
+**Open the app:** [app-competition-analysis.vercel.app](https://app-competition-analysis.vercel.app/)
 
-## Run the frontend
+Use it in your browser—there is nothing to download or install. Enter a category to see similar apps, their store ratings, and themes from their reviews. You can explore without an account; signing in with Google lets you save and revisit your work.
 
-```sh
-cd frontend
-npm install
-npm run dev
-```
+## What it does
 
-Copy `frontend/.env.example` to `frontend/.env.local` and add the app's environment variables there.
+- Finds relevant apps in a category.
+- Collects available App Store and Google Play ratings and reviews.
+- Groups review patterns into themes for each app.
+- Lets signed-in users save, revisit, and delete their analyses.
 
-## Run the backend
-
-```sh
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload
-```
-
-The backend health check is available at `http://127.0.0.1:8000/health`. The frontend and backend are separate services; deploy the FastAPI service independently when it is ready, then configure its URL in the frontend.
-
-## Supabase
-
-Database migrations and mock data seed scripts stay at the repository root under `supabase/`. Seed scripts load fixtures from `frontend/mockData/market-fixtures.json`.
-
-For detailed app behavior, auth setup, API routes, and research pipeline notes, see [`frontend/README.md`](frontend/README.md).
+This project is under active development. Review themes and app matches are generated from currently available store data, so results can vary by category and app.
