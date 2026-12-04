@@ -39,6 +39,17 @@ h1 em { color: #66816a; font: italic 500 1em var(--serif); letter-spacing: -2px;
 .idea-card { margin-top: 23px; padding: 18px 20px 13px; border: 1px solid #e6e8e2; border-radius: 10px; background: #fff; box-shadow: 0 2px 9px #26312106; }
 .card-label { display: flex; align-items: center; gap: 8px; color: #566458; font: 500 9px 'DM Mono', monospace; letter-spacing: .8px; } .spark { color: #dc8c61; font-size: 14px; } .optional { margin-left: 3px; color: #a2a79f; font: 11px var(--sans); letter-spacing: 0; }
 textarea { width: 100%; min-height: 75px; margin-top: 12px; resize: vertical; border: 0; outline: 0; background: transparent; color: #4e564e; font: 13px/1.7 var(--sans); }
+.star-filter { min-width: 0; margin: 8px 0 13px; padding: 0; border: 0; }
+.star-filter legend { margin-bottom: 8px; color: #566458; font: 500 10px var(--sans); }
+.star-filter legend span { margin-left: 5px; color: #9a9e96; font-weight: 400; }
+.star-options { display: flex; flex-wrap: wrap; gap: 7px; }
+.star-option { position: relative; cursor: pointer; }
+.star-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.star-choice { min-height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e1e5dd; border-radius: 5px; background: #fff; color: #6d756b; font: 10px var(--sans); transition: background .15s, border-color .15s, color .15s; }
+.star-choice span { color: #c69758; }
+.star-option input:checked + .star-choice { border-color: #79917a; background: #eff4ed; color: #355b3f; }
+.star-option input:focus-visible + .star-choice { outline: 2px solid #63816a; outline-offset: 2px; }
+.star-option input:disabled + .star-choice { cursor: wait; opacity: .6; }
 .form-footer { padding-top: 10px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #f0f1ed; } .char-count { color: #a4a9a1; font: 10px 'DM Mono', monospace; }
 .form-actions { display: flex; align-items: center; }
 .analyze-btn { padding: 11px 14px 11px 17px; display: flex; align-items: center; gap: 13px; border: 0; border-radius: 6px; background: #345b3f; color: white; font: 600 11px var(--sans); cursor: pointer; transition: .2s; }

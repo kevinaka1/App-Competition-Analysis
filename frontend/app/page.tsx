@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { marketApi, MarketApiError } from '@/lib/market-client';
+import { marketApi, MarketApiError, type ReviewStarScore } from '@/lib/market-client';
 import { APP_CATEGORY_MAX_LENGTH } from '@/lib/app-category';
+import { REVIEW_STAR_SCORES } from '@/lib/review-limits';
 import {
   analysisProgressLabels,
   createAnalysisInput,
@@ -17,13 +18,10 @@ import {
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { HistoryEntry, MarketSnapshot, MarketUser, ReviewTheme } from '@/types/market';
 
-const INTERNAL_ERROR_MESSAGE = 'An internal error occurred. Please try again.';
+const INTERNAL_ERROR_MESSAGE = 'There was an internal error. Please try again.';
 
-function serverFailureMessage(error: unknown): string | null {
-  if (error instanceof MarketApiError && (error.status === 0 || error.status >= 500)) {
-    return INTERNAL_ERROR_MESSAGE;
-  }
-  return null;
+function apiErrorMessage(error: unknown): string | null {
+  return error instanceof MarketApiError ? INTERNAL_ERROR_MESSAGE : null;
 }
 
 export default function HomePage() {
@@ -35,6 +33,7 @@ export default function HomePage() {
   const [guestTransferError, setGuestTransferError] = useState('');
   const guestTransferInFlight = useRef(false);
   const [appCategory, setAppCategory] = useState('');
+  const [selectedReviewStars, setSelectedReviewStars] = useState<ReviewStarScore[]>([]);
   const [snapshot, setSnapshot] = useState<MarketSnapshot | null>(null);
   const [selectedCompetitorId, setSelectedCompetitorId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -76,7 +75,7 @@ export default function HomePage() {
       setHistory(await marketApi.listHistory());
     } catch (error) {
       console.error('Could not load saved research:', error);
-      setHistoryError(serverFailureMessage(error) ?? 'Could not load saved research. Try again.');
+      setHistoryError(apiErrorMessage(error) ?? 'Could not load saved research. Try again.');
       setHistory([]);
     }
   }
@@ -105,7 +104,7 @@ export default function HomePage() {
           console.error('Could not save a temporary guest analysis to the signed-in account.', error);
           setGuestSnapshots(pendingSnapshots);
           await loadHistory();
-          setGuestTransferError(`Could not save all temporary analyses. ${importedCount ? `${importedCount} saved. ` : ''}Try again to save the rest.`);
+          setGuestTransferError(apiErrorMessage(error) ?? `Could not save all temporary analyses. ${importedCount ? `${importedCount} saved. ` : ''}Try again to save the rest.`);
           return;
         }
 
@@ -150,7 +149,7 @@ export default function HomePage() {
       }
     }).catch((error: unknown) => {
       console.error('Could not initialize market APIs:', error);
-      setHistoryError('Account status could not be loaded. You can still explore as a guest.');
+      setHistoryError(apiErrorMessage(error) ?? 'Account status could not be loaded. You can still explore as a guest.');
     }).finally(() => setAuthReady(true));
   }, []);
 
@@ -196,7 +195,7 @@ export default function HomePage() {
       showSnapshot(await marketApi.getSnapshot(entry.analysisId));
     } catch (error) {
       console.error('Could not load saved market snapshot:', error);
-      toast(serverFailureMessage(error) ?? (error instanceof Error ? error.message : 'Could not load that saved snapshot.'));
+      toast(apiErrorMessage(error) ?? (error instanceof Error ? error.message : 'Could not load that saved snapshot.'));
     }
   }
 
@@ -214,7 +213,7 @@ export default function HomePage() {
       toast('Category and saved snapshot deleted.');
     } catch (error) {
       console.error('Could not delete saved category:', error);
-      toast(serverFailureMessage(error) ?? (error instanceof Error ? error.message : 'Could not delete this category. Please try again.'));
+      toast(apiErrorMessage(error) ?? (error instanceof Error ? error.message : 'Could not delete this category. Please try again.'));
     } finally {
       setDeletingCategoryId(null);
     }
@@ -244,6 +243,10 @@ export default function HomePage() {
       toast(`Please keep the app category to ${APP_CATEGORY_MAX_LENGTH} characters or fewer.`);
       return;
     }
+    if (selectedReviewStars.length === 0) {
+      toast('Choose at least one review star rating.');
+      return;
+    }
     if (!authReady) {
       toast('Checking your sign-in status. Please try again in a moment.');
       return;
@@ -265,7 +268,7 @@ export default function HomePage() {
         throw new Error('None of the apps in this category has a usable store rating, so there is not enough data to analyze.');
       }
       setAnalysisProgress('fetchingReviews');
-      const appReviews = await marketApi.getReviews(ratedCompetitors);
+      const appReviews = await marketApi.getReviews(ratedCompetitors, selectedReviewStars);
       hasPartialStoreFailures ||= appReviews.some((app) => Object.keys(app.errors).length > 0);
       const reviewedCompetitors = appReviews.flatMap((app, appIndex) =>
         app.reviews.length > 0
@@ -322,7 +325,7 @@ export default function HomePage() {
       }
     } catch (error) {
       console.error('Market analysis failed:', error);
-      toast(serverFailureMessage(error) ?? (error instanceof Error ? error.message : INTERNAL_ERROR_MESSAGE));
+      toast(apiErrorMessage(error) ?? (error instanceof Error ? error.message : INTERNAL_ERROR_MESSAGE));
     } finally {
       setLoading(false);
       setAnalysisProgress(null);
@@ -331,6 +334,12 @@ export default function HomePage() {
 
   function onCategoryKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') void analyze();
+  }
+
+  function toggleReviewStar(score: ReviewStarScore) {
+    setSelectedReviewStars((current) => current.includes(score)
+      ? current.filter((selectedScore) => selectedScore !== score)
+      : [...current, score].sort());
   }
 
   async function exportSummary() {
@@ -429,6 +438,15 @@ export default function HomePage() {
             <div className="card-label"><span className="spark">✳</span> APP CATEGORY <span className="optional">Enter a category to find leading apps and their review themes.</span></div>
             <label className="sr-only" htmlFor="category">Enter an app category</label>
             <textarea id="category" rows={2} maxLength={APP_CATEGORY_MAX_LENGTH} placeholder="Fitness, budgeting, language learning, travel…" value={appCategory} onChange={(event) => setAppCategory(event.target.value)} onKeyDown={onCategoryKeyDown} />
+            <fieldset className="star-filter" disabled={loading}>
+              <legend>Review star ratings <span>Choose one or more</span></legend>
+              <div className="star-options">
+                {REVIEW_STAR_SCORES.map((score) => <label className="star-option" key={score}>
+                  <input type="checkbox" checked={selectedReviewStars.includes(score)} onChange={() => toggleReviewStar(score)} />
+                  <span className="star-choice"><span aria-hidden="true">★</span> {score} {score === 1 ? 'star' : 'stars'}</span>
+                </label>)}
+              </div>
+            </fieldset>
             <div className="form-footer"><span className="char-count"><span>{charCount}</span> / {APP_CATEGORY_MAX_LENGTH}</span><div className="form-actions"><button className="analyze-btn" disabled={loading || !authReady} onClick={() => void analyze()}><span>{loading && analysisProgress ? analysisProgressLabels[analysisProgress] : !authReady ? 'Checking account…' : snapshot && snapshot.category.description === appCategory.trim() ? 'Re-analyze the market' : 'Analyze the market'}</span><span className="arrow">↗</span></button></div></div>
           </section>
 

@@ -14,6 +14,10 @@
 - [x] 2026-12-01 — Show one generic retry message when server failures prevent a usable result; suppress partial-store errors when reviews can still be displayed.
 - [x] 2026-12-01 — Split the app into `frontend/` and `backend/`, scaffold FastAPI, and configure Vercel Root Directory to `frontend/`.
 - [x] 2026-12-01 — Rewrite the repository README as a web-app introduction with the hosted app link; remove end-user local setup steps.
+- [x] 2026-12-03 — Update the Next.js review-fetch API to accept selected whole-star scores and cap collection at 1,000 reviews per store, per app.
+- [x] 2026-12-03 — Add Explore Market checkboxes for whole-star reviews and pass selected scores to review collection.
+- [x] 2026-12-04 — Align review clustering validation with selected whole-star scores and the 2,000-review combined limit.
+- [x] 2026-12-04 — Show generic UI copy for API failures while logging full errors to the console.
 
 ## Discovered During Work
 - `PLANNING.md` is not present in this repository.

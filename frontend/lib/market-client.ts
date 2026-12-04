@@ -1,4 +1,7 @@
 import type { HistoryEntry, MarketSnapshot, MarketUser } from '@/types/market';
+import type { ReviewStarScore } from '@/lib/review-limits';
+
+export type { ReviewStarScore } from '@/lib/review-limits';
 
 export interface SimilarAppResult {
   name: string;
@@ -89,11 +92,11 @@ export const marketApi = {
     });
     return result.apps;
   },
-  async getReviews(apps: SimilarAppResult[]): Promise<AppReviewsResult[]> {
+  async getReviews(apps: SimilarAppResult[], stars: ReviewStarScore[] = [1, 2, 3]): Promise<AppReviewsResult[]> {
     const result = await request<{ apps: AppReviewsResult[] }>('/api/reviews', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apps })
+      body: JSON.stringify({ apps, stars })
     });
     return result.apps;
   },

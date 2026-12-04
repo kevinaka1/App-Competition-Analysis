@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import gplay, { type Review as GooglePlayReview } from '@mradex77/google-play-scraper';
 import { reviews as appleStoreReviews, sort as appleStoreSort, type Review as AppleStoreReview } from '@perttu/app-store-scraper';
+import { MAX_REVIEWS_PER_STORE_PER_APP, type ReviewStarScore } from '@/lib/review-limits';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-const REVIEW_LIMITS = { twoToThreeStars: 150, oneToBelowTwoStars: 50 } as const;
 const MIN_REVIEW_WORDS = 6;
 const APPLE_MAX_PAGES = 10;
-const GOOGLE_SCORES = [1, 2, 3] as const;
-const RATING_BANDS = ['twoToThreeStars', 'oneToBelowTwoStars'] as const;
-type RatingBand = (typeof RATING_BANDS)[number];
+const DEFAULT_STARS: StarScore[] = [1, 2, 3];
+type StarScore = ReviewStarScore;
 type Store = 'appleStore' | 'googlePlay';
 
 type AppInput = {
@@ -30,7 +29,7 @@ type Review = {
 };
 
 type ScrapedReview = Review & { store: Store };
-type ReviewBuckets = Record<RatingBand, ScrapedReview[]>;
+type ReviewBuckets = Map<StarScore, ScrapedReview[]>;
 type AppReviewResult = AppInput & {
   reviews: Review[];
   errors: Partial<Record<Store, string>>;
@@ -57,29 +56,27 @@ function googlePlayIdFromUrl(value: string): string | null {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.hostname !== 'play.google.com' || url.pathname !== '/store/apps/details') return null;
     const id = url.searchParams.get('id');
-    console.log(id)
     return id && /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(id) ? id : null;
   } catch {
     return null;
   }
 }
 
-function ratingBandForScore(score: number): RatingBand | null {
-  if (!Number.isFinite(score) || score < 1 || score > 3) return null;
-  return score < 2 ? 'oneToBelowTwoStars' : 'twoToThreeStars';
+function isStarScore(value: unknown): value is StarScore {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
 }
 
-function emptyReviewBuckets(): ReviewBuckets {
-  return { twoToThreeStars: [], oneToBelowTwoStars: [] };
+function emptyReviewBuckets(stars: StarScore[]): ReviewBuckets {
+  return new Map(stars.map((score) => [score, []]));
 }
 
-function hasReachedReviewLimits(buckets: ReviewBuckets): boolean {
-  return RATING_BANDS.every((band) => buckets[band].length >= REVIEW_LIMITS[band]);
+function bucketsAreFull(buckets: ReviewBuckets, limitPerStar: number): boolean {
+  return [...buckets.values()].every((reviews) => reviews.length >= limitPerStar);
 }
 
-function normalizeAppleReview(review: AppleStoreReview): ScrapedReview | null {
+function normalizeAppleReview(review: AppleStoreReview, selectedStars: Set<StarScore>): ScrapedReview | null {
   const text = typeof review.text === 'string' ? review.text.trim() : '';
-  if (!text || !hasEnoughWords(text) || !ratingBandForScore(review.score)) return null;
+  if (!text || !hasEnoughWords(text) || !selectedStars.has(review.score as StarScore)) return null;
   return {
     id: review.id,
     store: 'appleStore',
@@ -90,9 +87,9 @@ function normalizeAppleReview(review: AppleStoreReview): ScrapedReview | null {
   };
 }
 
-function normalizeGoogleReview(review: GooglePlayReview): ScrapedReview | null {
+function normalizeGoogleReview(review: GooglePlayReview, selectedStars: Set<StarScore>): ScrapedReview | null {
   const text = typeof review.text === 'string' ? review.text.trim() : '';
-  if (!text || !hasEnoughWords(text) || !ratingBandForScore(review.score)) return null;
+  if (!text || !hasEnoughWords(text) || !selectedStars.has(review.score as StarScore)) return null;
   return {
     id: review.id,
     store: 'googlePlay',
@@ -103,25 +100,30 @@ function normalizeGoogleReview(review: GooglePlayReview): ScrapedReview | null {
   };
 }
 
-function stripReviewMetadata(reviews: ScrapedReview[]): Review[] {
-  return reviews.map(({ id, store, score, title, text, createdAt }) => ({ id, store, score, title, text, createdAt }));
-}
-
-function addReview(buckets: ReviewBuckets, review: ScrapedReview, seenIds: Set<string>) {
-  const band = ratingBandForScore(review.score);
-  if (!band || buckets[band].length >= REVIEW_LIMITS[band]) return;
+function addReview(
+  buckets: ReviewBuckets,
+  review: ScrapedReview,
+  limitPerStar: number,
+  seenIds: Set<string>
+): void {
+  const bucket = buckets.get(review.score as StarScore);
   const key = `${review.store}:${review.id}`;
-  if (seenIds.has(key)) return;
+  if (!bucket || bucket.length >= limitPerStar || seenIds.has(key)) return;
   seenIds.add(key);
-  buckets[band].push(review);
+  bucket.push(review);
 }
 
-async function fetchAppleReviews(appId: number): Promise<ReviewBuckets> {
-  const buckets = emptyReviewBuckets();
+async function fetchAppleReviews(
+  appId: number,
+  stars: StarScore[],
+  limitPerStar: number
+): Promise<ReviewBuckets> {
+  const buckets = emptyReviewBuckets(stars);
+  const selectedStars = new Set(stars);
   const seenIds = new Set<string>();
   const seenPageReviewIds = new Set<string>();
 
-  for (let page = 1; page <= APPLE_MAX_PAGES && !hasReachedReviewLimits(buckets); page += 1) {
+  for (let page = 1; page <= APPLE_MAX_PAGES && !bucketsAreFull(buckets, limitPerStar); page += 1) {
     const pageReviews = await appleStoreReviews({
       id: appId,
       country: 'us',
@@ -135,60 +137,62 @@ async function fetchAppleReviews(appId: number): Promise<ReviewBuckets> {
     for (const rawReview of pageReviews) {
       if (!seenPageReviewIds.has(rawReview.id)) newPageReviewCount += 1;
       seenPageReviewIds.add(rawReview.id);
-      const review = normalizeAppleReview(rawReview);
-      if (review) addReview(buckets, review, seenIds);
+      const review = normalizeAppleReview(rawReview, selectedStars);
+      if (review) addReview(buckets, review, limitPerStar, seenIds);
     }
-    // Reason: keep paging through out-of-band reviews to find older reviews in the requested rating bands.
+    // Reason: keep paging past unselected scores to find recent reviews with requested scores.
     if (newPageReviewCount === 0) break;
   }
   return buckets;
 }
 
-async function fetchGoogleReviews(appId: string): Promise<ReviewBuckets> {
-  const reviewsByScore = await Promise.all(GOOGLE_SCORES.map(async (score) => gplay.reviewsAll({
-    appId,
+async function fetchGoogleReviews(
+  appId: string,
+  stars: StarScore[],
+  limitPerStar: number
+): Promise<ReviewBuckets> {
+  const results = await Promise.all(stars.map(async (score) => ({
     score,
-    sort: gplay.sort.NEWEST,
-    country: 'us',
-    lang: 'en',
-    maxReviews: score === 1 ? REVIEW_LIMITS.oneToBelowTwoStars : REVIEW_LIMITS.twoToThreeStars,
-    throttle: 1,
-    requestOptions: { timeoutMs: 15_000, retries: 1 }
+    reviews: await gplay.reviewsAll({
+      appId,
+      score,
+      sort: gplay.sort.NEWEST,
+      country: 'us',
+      lang: 'en',
+      maxReviews: limitPerStar,
+      throttle: 1,
+      requestOptions: { timeoutMs: 15_000, retries: 1 }
+    })
   })));
-  const buckets = emptyReviewBuckets();
+  const buckets = emptyReviewBuckets(stars);
+  const selectedStars = new Set(stars);
   const seenIds = new Set<string>();
-  const normalizedByScore = reviewsByScore.map((scoreReviews) => scoreReviews
-    .map(normalizeGoogleReview)
-    .filter((review): review is ScrapedReview => review !== null));
-  const maxReviewsAtOneScore = Math.max(0, ...normalizedByScore.map((reviews) => reviews.length));
-
-  // Reason: alternate 2- and 3-star reviews so one score does not fill the entire 2–3-star quota.
-  for (let index = 0; index < maxReviewsAtOneScore; index += 1) {
-    for (const scoreReviews of normalizedByScore) {
-      const review = scoreReviews[index];
-      if (review) addReview(buckets, review, seenIds);
+  for (const result of results) {
+    for (const rawReview of result.reviews) {
+      const review = normalizeGoogleReview(rawReview, selectedStars);
+      if (review) addReview(buckets, review, limitPerStar, seenIds);
     }
   }
   return buckets;
 }
 
-function combineStoreReviews(apple: ReviewBuckets | null, google: ReviewBuckets | null): ScrapedReview[] {
-  const combined = emptyReviewBuckets();
+function combineStoreReviews(
+  apple: ReviewBuckets | null,
+  google: ReviewBuckets | null,
+  stars: StarScore[]
+): ScrapedReview[] {
   const seenIds = new Set<string>();
-  for (const band of RATING_BANDS) {
-    const appleReviews = apple?.[band] ?? [];
-    const googleReviews = google?.[band] ?? [];
-    let appleIndex = 0;
-    let googleIndex = 0;
+  const combined: ScrapedReview[] = [];
 
-    while (combined[band].length < REVIEW_LIMITS[band] && (appleIndex < appleReviews.length || googleIndex < googleReviews.length)) {
-      const appleReview = appleReviews[appleIndex++];
-      if (appleReview) addReview(combined, appleReview, seenIds);
-      const googleReview = googleReviews[googleIndex++];
-      if (googleReview) addReview(combined, googleReview, seenIds);
+  for (const score of stars) {
+    for (const review of [...(apple?.get(score) ?? []), ...(google?.get(score) ?? [])]) {
+      const key = `${review.store}:${review.id}`;
+      if (seenIds.has(key)) continue;
+      seenIds.add(key);
+      combined.push(review);
     }
   }
-  return [...combined.twoToThreeStars, ...combined.oneToBelowTwoStars];
+  return combined;
 }
 
 async function mapWithConcurrency<T, U>(items: T[], concurrency: number, mapper: (item: T) => Promise<U>): Promise<U[]> {
@@ -203,20 +207,20 @@ async function mapWithConcurrency<T, U>(items: T[], concurrency: number, mapper:
   return results;
 }
 
-async function fetchAppReviews(app: AppInput): Promise<AppReviewResult> {
+async function fetchAppReviews(app: AppInput, stars: StarScore[], limitPerStar: number): Promise<AppReviewResult> {
   const appleId = app.appleAppStoreUrl ? appleIdFromUrl(app.appleAppStoreUrl) : null;
   const googlePlayId = app.googlePlayUrl ? googlePlayIdFromUrl(app.googlePlayUrl) : null;
   const errors: AppReviewResult['errors'] = {};
 
   const [appleResult, googleResult] = await Promise.all([
     appleId
-      ? fetchAppleReviews(appleId).then((reviews) => ({ reviews })).catch((error: unknown) => {
+      ? fetchAppleReviews(appleId, stars, limitPerStar).then((reviews) => ({ reviews })).catch((error: unknown) => {
         console.error(`[reviews API] Apple Store scrape failed for ${app.name}`, error);
         return { error: 'Could not load Apple App Store reviews.' };
       })
       : Promise.resolve(null),
     googlePlayId
-      ? fetchGoogleReviews(googlePlayId).then((reviews) => ({ reviews })).catch((error: unknown) => {
+      ? fetchGoogleReviews(googlePlayId, stars, limitPerStar).then((reviews) => ({ reviews })).catch((error: unknown) => {
         console.error(`[reviews API] Google Play scrape failed for ${app.name}`, error);
         return { error: 'Could not load Google Play reviews.' };
       })
@@ -228,7 +232,7 @@ async function fetchAppReviews(app: AppInput): Promise<AppReviewResult> {
   const apple = appleResult && 'reviews' in appleResult ? appleResult.reviews : null;
   const google = googleResult && 'reviews' in googleResult ? googleResult.reviews : null;
 
-  return { ...app, reviews: stripReviewMetadata(combineStoreReviews(apple, google)), errors };
+  return { ...app, reviews: combineStoreReviews(apple, google, stars), errors };
 }
 
 export async function POST(request: NextRequest) {
@@ -239,12 +243,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
 
-  const candidates = typeof payload === 'object' && payload !== null && 'apps' in payload
-    ? (payload as { apps?: unknown }).apps
-    : undefined;
+  if (typeof payload !== 'object' || payload === null) {
+    return NextResponse.json({ error: 'Request body must be an object.' }, { status: 400 });
+  }
+  const body = payload as { apps?: unknown; stars?: unknown };
+  const candidates = body.apps;
   if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 10) {
     return NextResponse.json({ error: 'apps must contain between 1 and 10 app listings.' }, { status: 400 });
   }
+
+  const stars = body.stars === undefined ? DEFAULT_STARS : body.stars;
+  if (!Array.isArray(stars) || stars.length < 1 || stars.length > 5 || !stars.every(isStarScore)) {
+    return NextResponse.json({ error: 'stars must contain one or more whole-star scores from 1 to 5.' }, { status: 400 });
+  }
+  const selectedStars = stars as StarScore[];
+  if (new Set(selectedStars).size !== selectedStars.length) {
+    return NextResponse.json({ error: 'stars cannot contain duplicates.' }, { status: 400 });
+  }
+  const reviewLimitPerStarPerStore = Math.floor(MAX_REVIEWS_PER_STORE_PER_APP / selectedStars.length);
 
   const apps: AppInput[] = [];
   for (const [index, candidate] of candidates.entries()) {
@@ -268,7 +284,13 @@ export async function POST(request: NextRequest) {
     apps.push({ name, appleAppStoreUrl: appleAppStoreUrl as string | null, googlePlayUrl: googlePlayUrl as string | null });
   }
 
-  const results = await mapWithConcurrency(apps, 3, fetchAppReviews);
-  console.log('[reviews API]', JSON.stringify({ apps: results, reviewLimitsPerApp: REVIEW_LIMITS }, null, 2));
-  return NextResponse.json({ apps: results, reviewLimitsPerApp: REVIEW_LIMITS });
+  const results = await mapWithConcurrency(apps, 3, (app) => fetchAppReviews(app, selectedStars, reviewLimitPerStarPerStore));
+  const response = {
+    apps: results,
+    selectedStars,
+    reviewLimitPerStore: MAX_REVIEWS_PER_STORE_PER_APP,
+    reviewLimitPerStarPerStore
+  };
+  console.log('[reviews API]', JSON.stringify(response, null, 2));
+  return NextResponse.json(response);
 }

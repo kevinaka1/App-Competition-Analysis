@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clusterReviews, summarizeReviewClusters, type ClusterReview } from '@/lib/reviews/centroids';
+import { MAX_COMBINED_REVIEWS_PER_APP, MAX_REVIEWS_PER_STORE_PER_APP } from '@/lib/review-limits';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-const REVIEW_LIMITS = { twoToThreeStars: 150, oneToBelowTwoStars: 50 } as const;
-const MAX_REVIEWS_PER_APP = REVIEW_LIMITS.twoToThreeStars + REVIEW_LIMITS.oneToBelowTwoStars;
 const CLUSTERS_PER_APP = 12;
 const MAX_REVIEW_LENGTH = 5_000;
 
@@ -30,16 +29,16 @@ function isReview(value: unknown): value is ClusterReview {
   const score = review.score;
   return typeof review.id === 'string' && review.id.length <= 500 &&
     (review.store === 'appleStore' || review.store === 'googlePlay') &&
-    typeof score === 'number' && Number.isFinite(score) && score >= 1 && score <= 3 &&
+    typeof score === 'number' && Number.isInteger(score) && score >= 1 && score <= 5 &&
     (review.title === null || (typeof review.title === 'string' && review.title.length <= MAX_REVIEW_LENGTH)) &&
     typeof review.text === 'string' && review.text.length <= MAX_REVIEW_LENGTH && review.text.trim().split(/\s+/).filter(Boolean).length >= 6 &&
     (review.createdAt === null || (typeof review.createdAt === 'string' && review.createdAt.length <= 100));
 }
 
-function reviewsWithinRatingLimits(reviews: ClusterReview[]): boolean {
-  const twoToThreeStars = reviews.filter((review) => review.score >= 2 && review.score <= 3).length;
-  const oneToBelowTwoStars = reviews.filter((review) => review.score >= 1 && review.score < 2).length;
-  return twoToThreeStars <= REVIEW_LIMITS.twoToThreeStars && oneToBelowTwoStars <= REVIEW_LIMITS.oneToBelowTwoStars;
+function reviewsWithinStoreLimits(reviews: ClusterReview[]): boolean {
+  const appleReviewCount = reviews.filter((review) => review.store === 'appleStore').length;
+  const googlePlayReviewCount = reviews.length - appleReviewCount;
+  return appleReviewCount <= MAX_REVIEWS_PER_STORE_PER_APP && googlePlayReviewCount <= MAX_REVIEWS_PER_STORE_PER_APP;
 }
 
 export async function POST(request: NextRequest) {
@@ -71,9 +70,11 @@ export async function POST(request: NextRequest) {
     if (app.appIndex !== index || !Array.isArray(app.reviews)) {
       return NextResponse.json({ error: `apps[${index}] must include appIndex ${index} and its reviews.` }, { status: 400 });
     }
-    if (app.reviews.length > MAX_REVIEWS_PER_APP || !app.reviews.every(isReview) || !reviewsWithinRatingLimits(app.reviews as ClusterReview[])) {
+    const reviewsAreValid = app.reviews.every(isReview);
+    const reviewsAreWithinStoreLimits = reviewsAreValid && reviewsWithinStoreLimits(app.reviews);
+    if (app.reviews.length > MAX_COMBINED_REVIEWS_PER_APP || !reviewsAreWithinStoreLimits) {
       return NextResponse.json({
-        error: `apps[${index}].reviews must contain at most 150 reviews rated 2–3 stars and 50 reviews rated 1–below 2 stars, with at least six words each.`
+        error: `apps[${index}].reviews must contain at most ${MAX_REVIEWS_PER_STORE_PER_APP} reviews per store, with whole-star scores from 1 to 5 and at least six words each.`
       }, { status: 400 });
     }
     apps.push({ appIndex: index, reviews: app.reviews as ClusterReview[] });
