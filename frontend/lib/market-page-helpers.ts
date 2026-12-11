@@ -40,6 +40,11 @@ export function createReviewInputsFromValidatedApps(apps: ValidatedAppName[]): S
   }));
 }
 
+export function categoryInputValueForSnapshot(description: string): string {
+  if (description.startsWith('Apps: ') || description.length > 100) return '';
+  return description;
+}
+
 export function createTemporarySnapshot(
   appCategory: string,
   apps: AppMetadataResult[],

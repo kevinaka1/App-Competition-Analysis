@@ -24,6 +24,8 @@
 - [x] 2026-12-09 — Connect the specific-app form to the validation API and display store matches or errors.
 - [x] 2026-12-10 — Rename the specific-app action to “Analyze these apps.”
 - [x] 2026-12-10 — Run validated specific apps through metadata, review collection, clustering, and snapshot handling.
+- [x] 2026-12-10 — Keep selected-app snapshot labels out of the category description field.
+- [x] 2026-12-10 — Add a visible border and focus outline to the app category text area.
 
 ## Discovered During Work
 - `PLANNING.md` is not present in this repository.

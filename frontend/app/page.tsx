@@ -6,6 +6,7 @@ import { APP_CATEGORY_MAX_LENGTH, createSelectedAppsCategory } from '@/lib/app-c
 import { REVIEW_STAR_SCORES } from '@/lib/review-limits';
 import {
   analysisProgressLabels,
+  categoryInputValueForSnapshot,
   createReviewInputsFromValidatedApps,
   createAnalysisInput,
   createTemporarySnapshot,
@@ -205,11 +206,10 @@ export default function HomePage() {
     setSnapshot(next);
     setSelectedCompetitorId(next.competitors[0]?.id ?? null);
     setShowAll(false);
-    const savedCategory = next.category.description.length <= APP_CATEGORY_MAX_LENGTH
-      ? next.category.description
-      : '';
+    const isSelectedAppsSnapshot = next.category.description.startsWith('Apps: ');
+    const savedCategory = categoryInputValueForSnapshot(next.category.description);
     setAppCategory(savedCategory);
-    if (!savedCategory) {
+    if (!savedCategory && !isSelectedAppsSnapshot) {
       toast('This older snapshot used an app description. Enter a category to create a category-based analysis.');
     }
     setPage('explore');

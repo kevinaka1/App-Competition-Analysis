@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSelectedAppsCategory } from '../lib/app-category.ts';
 import {
+  categoryInputValueForSnapshot,
   createAnalysisInput,
   createReviewInputsFromValidatedApps,
   createTemporarySnapshot
 } from '../lib/market-page-helpers.ts';
+
+test('does not restore a selected-app snapshot title into the category field', () => {
+  assert.equal(categoryInputValueForSnapshot('Apps: ChatGPT'), '');
+});
+
+test('restores a category snapshot title into the category field', () => {
+  assert.equal(categoryInputValueForSnapshot('Fitness'), 'Fitness');
+});
 
 test('converts verified store matches into review API inputs', () => {
   const result = createReviewInputsFromValidatedApps([{

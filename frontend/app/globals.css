@@ -39,6 +39,8 @@ h1 em { color: #66816a; font: italic 500 1em var(--serif); letter-spacing: -2px;
 .idea-card { margin-top: 23px; padding: 18px 20px 13px; border: 1px solid #e6e8e2; border-radius: 10px; background: #fff; box-shadow: 0 2px 9px #26312106; }
 .card-label { display: flex; align-items: center; gap: 8px; color: #566458; font: 500 9px 'DM Mono', monospace; letter-spacing: .8px; } .spark { color: #dc8c61; font-size: 14px; } .optional { margin-left: 3px; color: #a2a79f; font: 11px var(--sans); letter-spacing: 0; }
 textarea { width: 100%; min-height: 75px; margin-top: 12px; resize: vertical; border: 0; outline: 0; background: transparent; color: #4e564e; font: 13px/1.7 var(--sans); }
+.market-description { padding: 10px 12px; border: 1px solid #d8ded5; border-radius: 7px; background: #fbfcfa; }
+.market-description:focus-visible { outline: 2px solid #63816a; outline-offset: 2px; }
 .input-mode-select { min-width: 0; margin: 0 0 20px; padding: 0; border: 0; }
 .input-mode-select legend { margin-bottom: 9px; color: #384139; font: 700 13px var(--display); }
 .input-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
