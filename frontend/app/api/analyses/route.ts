@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
     const googlePlayUrl = app.googlePlayUrl;
     const rating = app.averageUserRating;
     const reviewCount = app.reviewCount;
-    if (!name || !appSummary) return NextResponse.json({ error: `apps[${index}] requires a name and appSummary.` }, { status: 400 });
+    if (!name) return NextResponse.json({ error: `apps[${index}].name is required.` }, { status: 400 });
     if (appleAppStoreUrl !== null && !isAppleListing(appleAppStoreUrl)) {
       return NextResponse.json({ error: `apps[${index}].appleAppStoreUrl must be an Apple App Store URL or null.` }, { status: 400 });
     }
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
     if (!appleAppStoreUrl && !googlePlayUrl) {
       return NextResponse.json({ error: `apps[${index}] must have at least one store URL.` }, { status: 400 });
     }
-    if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0 || rating > 5) {
+    if (rating !== null && (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0 || rating > 5)) {
       return NextResponse.json({ error: `apps[${index}].averageUserRating must be greater than 0 and at most 5.` }, { status: 400 });
     }
     if (reviewCount !== null && (!Number.isSafeInteger(reviewCount) || (reviewCount as number) < 0)) {

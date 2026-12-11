@@ -18,6 +18,12 @@
 - [x] 2026-12-03 — Add Explore Market checkboxes for whole-star reviews and pass selected scores to review collection.
 - [x] 2026-12-04 — Align review clustering validation with selected whole-star scores and the 2,000-review combined limit.
 - [x] 2026-12-04 — Show generic UI copy for API failures while logging full errors to the console.
+- [x] 2026-12-09 — Add an Explore Market app list capped at 10 entries and disable the market description at the limit.
+- [x] 2026-12-09 — Make specific-app entry and category description mutually exclusive in the Explore Market frontend.
+- [x] 2026-12-09 — Add an API that verifies app names against exact Apple App Store and Google Play search matches.
+- [x] 2026-12-09 — Connect the specific-app form to the validation API and display store matches or errors.
+- [x] 2026-12-10 — Rename the specific-app action to “Analyze these apps.”
+- [x] 2026-12-10 — Run validated specific apps through metadata, review collection, clustering, and snapshot handling.
 
 ## Discovered During Work
 - `PLANNING.md` is not present in this repository.

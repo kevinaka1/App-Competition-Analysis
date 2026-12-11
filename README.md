@@ -6,6 +6,8 @@ App Competition Analysis is a web app for exploring an app category and understa
 
 Use it in your browser—there is nothing to download or install. Enter a category to see similar apps, their store ratings, and themes from their reviews. You can explore without an account; signing in with Google lets you save and revisit your work.
 
+The Explore Market form lets users choose either specific apps (up to 10) or an app category. Specific apps are verified against Apple App Store and Google Play listings, then analyzed for ratings and review themes.
+
 ## What it does
 
 - Finds relevant apps in a category.

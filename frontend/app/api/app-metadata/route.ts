@@ -85,7 +85,7 @@ async function loadAppMetadata(app: AppInput): Promise<AppMetadata> {
   const googlePlay = googleResult && 'data' in googleResult ? googleResult.data : null;
 
   const ratings = [apple?.averageUserRating, googlePlay?.averageUserRating]
-    .filter((value): value is number => typeof value === 'number');
+    .filter((value): value is number => typeof value === 'number' && value > 0 && value <= 5);
   const counts = [apple?.userRatingCount, googlePlay?.userRatingCount]
     .filter((value): value is number => typeof value === 'number');
 
@@ -124,8 +124,8 @@ export async function POST(request: NextRequest) {
     const googlePlayUrl = item.googlePlayUrl;
 
     if (!name) return NextResponse.json({ error: `apps[${index}].name is required.` }, { status: 400 });
-    if (!appSummary || appSummary.split(/\s+/).length > 5) {
-      return NextResponse.json({ error: `apps[${index}].appSummary must be a short phrase of 1 to 5 words.` }, { status: 400 });
+    if (appSummary.split(/\s+/).filter(Boolean).length > 5) {
+      return NextResponse.json({ error: `apps[${index}].appSummary must be a short phrase of at most 5 words.` }, { status: 400 });
     }
     if (appleAppStoreUrl !== null && typeof appleAppStoreUrl !== 'string') {
       return NextResponse.json({ error: `apps[${index}].appleAppStoreUrl must be a URL or null.` }, { status: 400 });

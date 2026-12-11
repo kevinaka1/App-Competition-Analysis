@@ -1,4 +1,4 @@
-import type { AppMetadataResult, CreateAnalysisInput, ReviewCluster } from '@/lib/market-client';
+import type { AppMetadataResult, CreateAnalysisInput, ReviewCluster, SimilarAppResult, ValidatedAppName } from '@/lib/market-client';
 import type { MarketSnapshot } from '@/types/market';
 
 export type AnalysisProgress = 'findingApps' | 'loadingMetadata' | 'fetchingReviews' | 'generatingThemes' | 'saving';
@@ -29,6 +29,15 @@ export function displayReviewText(example: string): string {
     return lines.slice(2).join('\n').trim();
   }
   return example.trim();
+}
+
+export function createReviewInputsFromValidatedApps(apps: ValidatedAppName[]): SimilarAppResult[] {
+  return apps.map((app) => ({
+    name: app.name,
+    appSummary: '',
+    appleAppStoreUrl: app.appleStore?.url ?? null,
+    googlePlayUrl: app.googlePlay?.url ?? null
+  }));
 }
 
 export function createTemporarySnapshot(
@@ -103,7 +112,7 @@ export function createAnalysisInput(snapshot: MarketSnapshot): CreateAnalysisInp
         // The write API rejects malformed or unsupported store URLs.
       }
     }
-    if (!competitor.rating || competitor.rating <= 0) {
+    if (competitor.rating !== null && (!Number.isFinite(competitor.rating) || competitor.rating <= 0)) {
       throw new Error(`Cannot save ${competitor.name}: its store rating is missing.`);
     }
     return {

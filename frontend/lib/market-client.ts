@@ -14,6 +14,19 @@ export interface CategoryAppsResponse {
   apps: SimilarAppResult[];
 }
 
+export interface ValidatedStoreListing {
+  name: string;
+  id: string;
+  url: string;
+}
+
+export interface ValidatedAppName {
+  name: string;
+  appleStore: ValidatedStoreListing | null;
+  googlePlay: ValidatedStoreListing | null;
+  unavailableStores: Array<'appleStore' | 'googlePlay'>;
+}
+
 export interface AppMetadataResult extends SimilarAppResult {
   averageUserRating: number | null;
   reviewCount: number | null;
@@ -41,9 +54,12 @@ export interface CreateAnalysisInput {
 }
 
 export class MarketApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.name = 'MarketApiError';
+    this.status = status;
   }
 }
 
@@ -83,6 +99,14 @@ export const marketApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ appCategory })
     });
+  },
+  async validateApps(apps: string[]): Promise<ValidatedAppName[]> {
+    const result = await request<{ apps: ValidatedAppName[] }>('/api/validate-apps', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apps })
+    });
+    return result.apps;
   },
   async getAppMetadata(apps: SimilarAppResult[]): Promise<AppMetadataResult[]> {
     const result = await request<{ apps: AppMetadataResult[] }>('/api/app-metadata', {
